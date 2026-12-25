@@ -1,0 +1,80 @@
+### Page
+- Page URL: https://careers.example.com/apply/123
+- Page Title: Software Engineer - Application
+- Console: 0 errors, 0 warnings
+### Snapshot r1
+```yaml
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - heading "Careers at Example" [level=1] [ref=e3]
+    - navigation [ref=e4]:
+      - link "Home" [ref=e5] [cursor=pointer]:
+        - /url: "/"
+      - link "Jobs" [ref=e6] [cursor=pointer]:
+        - /url: "/jobs"
+  - main [ref=e7]:
+    - heading "Apply for Software Engineer" [level=2] [ref=e8]
+    - paragraph [ref=e9]: We are looking for a great engineer who loves building things and writing a long paragraph of static prose that should never reach the model. It keeps going for a while to make sure the compactor drops it completely.
+    - heading "Personal Information" [level=3] [ref=e10]
+    - generic [ref=e11]:
+      - text: First Name *
+      - textbox "First Name *" [required] [ref=e20]
+      - text: Last Name
+      - textbox "Last Name" [ref=e21]
+      - text: Email
+      - textbox "Email" [ref=e22]: old@example.com
+      - text: Phone
+      - textbox "Phone" [ref=e23]
+      - text: GitHub Profile
+      - textbox "GitHub Profile" [ref=e24]
+      - text: Portfolio URL
+      - textbox "Portfolio URL" [ref=e25]
+      - text: Country
+      - combobox "Country" [ref=e26]:
+        - option "Select" [selected]
+        - option "India"
+        - option "United States"
+        - option "Germany"
+      - group "Work Authorization" [ref=e27]:
+        - generic [ref=e28]:
+          - radio "Yes, authorized" [ref=e29]
+          - text: Yes, authorized
+        - generic [ref=e30]:
+          - radio "No" [ref=e31]
+          - text: "No"
+      - checkbox "Willing to relocate" [ref=e32]
+      - text: Willing to relocate
+      - text: Date of Birth
+      - textbox "Date of Birth" [ref=e33]
+      - text: Password
+      - textbox "Password" [ref=e34]
+      - checkbox "I agree to the terms and privacy policy" [ref=e35]
+      - text: I agree to the terms and privacy policy
+      - heading "Education" [level=3] [ref=e36]
+      - text: University
+      - textbox "University" [ref=e37]
+      - text: Degree
+      - combobox "Degree" [ref=e38]:
+        - option "Select"
+        - option "Bachelor's"
+        - option "Master's"
+      - text: Start Date
+      - textbox "Start Date" [ref=e39]:
+        - /placeholder: MM/YYYY
+      - text: Graduation Year
+      - spinbutton "Graduation Year" [ref=e40]
+      - button "Add another education" [ref=e41]
+      - heading "Experience" [level=3] [ref=e42]
+      - text: Company
+      - textbox "Company" [ref=e43]
+      - text: Current CTC
+      - textbox "Current CTC" [ref=e44]
+      - text: Expected Salary
+      - textbox "Expected Salary" [ref=e45]
+      - heading "Documents" [level=3] [ref=e46]
+      - text: Resume
+      - button "Resume" [ref=e47]
+      - button "Submit application" [ref=e48]
+  - contentinfo [ref=e49]:
+    - paragraph [ref=e50]: Example is an equal opportunity employer.
+```

@@ -1,0 +1,51 @@
+# Example reusable answers. Copy to data/answers.yaml and customize.
+# data/ is gitignored so your copy is never committed.
+#
+# mode: fixed  -> the mapper may reuse it directly
+# mode: draft  -> kept out of the mapper input; treated as unavailable / for future drafting
+
+answers:
+  - question: "What is your notice period?"
+    mode: fixed
+    answer: "3 months"
+
+  - question: "What is your expected CTC / salary expectation?"
+    mode: fixed
+    answer: "10 LPA"
+
+  - question: "Are you currently employed?"
+    mode: fixed
+    answer: "Yes"
+
+  - question: "Have you previously worked for any company other than your current employer?"
+    mode: fixed
+    answer: "No"
+
+  - question: "Do you want to receive newsletters, marketing emails, or job alerts?"
+    mode: fixed
+    answer: "No"
+
+  - question: "Are you authorized to work in India?"
+    mode: fixed
+    answer: "Yes"
+
+  - question: "Do you require visa sponsorship?"
+    mode: fixed
+    answer: "No"
+
+  - question: "Are you willing to relocate?"
+    mode: fixed
+    answer: "Yes"
+
+  - question: "What are your gender and race/ethnicity?"
+    mode: fixed
+    answer: "Prefer not to say"
+
+  - question: "Why do you want to work here?"
+    mode: draft
+    answer: ""
+
+portal_notes:
+  # Learned quirks, never hardcoded locators.
+  - portal: "example-ats"
+    note: "Company-apply forms open in a new tab; fill only the visible step."

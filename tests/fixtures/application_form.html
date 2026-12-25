@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Software Engineer - Application</title>
+</head>
+<body>
+  <header>
+    <h1>Careers at Example</h1>
+    <nav><a href="/">Home</a><a href="/jobs">Jobs</a></nav>
+  </header>
+  <main>
+    <h2>Apply for Software Engineer</h2>
+    <p>We are looking for a great engineer who loves building things and writing a long paragraph of static prose that should never reach the model.</p>
+    <form id="application">
+      <h3>Personal Information</h3>
+      <label for="first_name">First Name *</label>
+      <input id="first_name" name="first_name" type="text" required>
+      <label for="last_name">Last Name</label>
+      <input id="last_name" name="last_name" type="text">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" value="old@example.com">
+      <label for="phone">Phone</label>
+      <input id="phone" name="phone" type="tel">
+      <label for="github">GitHub Profile</label>
+      <input id="github" name="github" type="url">
+      <label for="portfolio">Portfolio URL</label>
+      <input id="portfolio" name="portfolio" type="url">
+      <label for="country">Country</label>
+      <select id="country" name="country">
+        <option value="">Select</option>
+        <option>India</option>
+        <option>United States</option>
+        <option>Germany</option>
+      </select>
+      <fieldset>
+        <legend>Work Authorization</legend>
+        <label><input type="radio" name="auth" value="yes"> Yes, authorized</label>
+        <label><input type="radio" name="auth" value="no"> No</label>
+      </fieldset>
+      <label><input type="checkbox" name="relocate"> Willing to relocate</label>
+      <label for="dob">Date of Birth</label>
+      <input id="dob" name="dob" type="text">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password">
+      <label><input type="checkbox" name="terms"> I agree to the terms and privacy policy</label>
+      <h3>Education</h3>
+      <label for="university">University</label>
+      <input id="university" name="university" type="text">
+      <label for="degree">Degree</label>
+      <select id="degree" name="degree">
+        <option value="">Select</option>
+        <option>Bachelor's</option>
+        <option>Master's</option>
+      </select>
+      <label for="start_date">Start Date</label>
+      <input id="start_date" name="start_date" type="text" placeholder="MM/YYYY">
+      <label for="grad_year">Graduation Year</label>
+      <input id="grad_year" name="grad_year" type="number">
+      <button type="button" id="add_education">Add another education</button>
+      <h3>Experience</h3>
+      <label for="company">Company</label>
+      <input id="company" name="company" type="text">
+      <label for="current_ctc">Current CTC</label>
+      <input id="current_ctc" name="current_ctc" type="text">
+      <label for="expected_salary">Expected Salary</label>
+      <input id="expected_salary" name="expected_salary" type="text">
+      <h3>Documents</h3>
+      <label for="resume">Resume</label>
+      <input id="resume" name="resume" type="file">
+      <span id="resume_filename"></span>
+      <button type="submit">Submit application</button>
+    </form>
+  </main>
+  <footer><p>Example is an equal opportunity employer.</p></footer>
+  <script>
+    document.getElementById('resume').addEventListener('change', (event) => {
+      const files = event.target.files;
+      document.getElementById('resume_filename').textContent = files.length ? files[0].name : '';
+    });
+  </script>
+</body>
+</html>

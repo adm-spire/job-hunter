@@ -1,0 +1,13 @@
+# Example sensitive details template. Copy to data/sensitive.yaml and fill in
+# your own values manually. This file is gitignored and is never read by the
+# agent or sent to the LLM. It is for your reference when a form asks for one
+# of these fields.
+date_of_birth: ""
+national_id: ""
+passport_number: ""
+pan_number: ""
+aadhaar_number: ""
+ssn: ""
+salary_history: {}
+eeo_answers: {}
+bank_details: {}

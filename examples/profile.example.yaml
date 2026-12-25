@@ -1,0 +1,92 @@
+# Example JobHunter profile. Copy this file to data/profile.yaml and replace
+# every placeholder with your real details. data/ is gitignored so your copy
+# is never committed.
+
+identity:
+  first_name: Ada
+  last_name: Lovelace
+  preferred_name: Ada
+  email: ada@example.com
+  phone: "9000000000"
+  address:
+    line1: "12 Example Road"
+    line2: ""
+    city: "Pune"
+    state: "Maharashtra"
+    postal_code: "411001"
+    country: "India"
+  links:
+    github: "https://github.com/example"
+    linkedin: "https://linkedin.com/in/example"
+    portfolio: "https://example.com"
+
+education:
+  - school: "Example Institute of Technology"
+    degree: "Bachelor of Technology (B.Tech)"
+    major: "Computer Science and Engineering"
+    gpa: "8.5"
+    gpa_scale: "10"
+    start: "07/2021"          # or "july , 2021" — the mapper normalizes formats
+    end: "05/2025"
+    location: "Pune, Maharashtra, India"
+    coursework:
+      - "Data Structures and Algorithms"
+      - "Database Management Systems"
+
+experience:
+  - company: "Example Corp"
+    title: "Software Engineer"
+    location: "Pune, Maharashtra, India"
+    start: "06/2025"
+    end: "Present"
+    current: true
+    highlights:
+      - "Built and shipped full-stack features with FastAPI and React."
+      - "Automated internal workflows with Python and Playwright."
+
+projects:
+  - name: "Example Project"
+    description: "Short description of the project."
+    link: "https://github.com/example/project"
+
+skills:
+  - "Python"
+  - "JavaScript"
+  - "React"
+  - "FastAPI"
+  - "SQL"
+
+certifications:
+  - name: "Example Certification"
+    issuer: "Example Issuer"
+    date: "2025"
+
+languages:
+  - name: "English"
+    proficiency: "Fluent"
+  - name: "Hindi"
+    proficiency: "Native"
+
+defaults:
+  work_authorization: "Yes"             # or "Yes, authorized" — matched semantically
+  requires_sponsorship: "No"
+  notice_period: "90 days"              # mappers convert to "3 months" when a form asks in months
+  earliest_start: "3 months from day of resignation"
+  salary_expectation:
+    amount: "10 LPA"                    # converted to 10 lakhs / 1000000 INR/year / monthly when needed
+    currency: "INR"
+    period: "annual"
+  willing_to_relocate: "Yes"
+  marketing_opt_in: false               # newsletter / marketing checkboxes are left unchecked
+  eeo_preference: "Prefer not to say"   # used only if a gender/race/etc. decline option exists
+  phone_country_code: "+91"             # India country code for phone / dial-code fields
+
+documents:
+  default_resume: "data/resumes/resume.pdf"
+  resumes:
+    - name: "Default"
+      path: "data/resumes/resume.pdf"
+      tags: ["general"]
+    # - name: "AI Engineer"
+    #   path: "data/resumes/ai_engineer.pdf"
+    #   tags: ["ai", "ml"]
