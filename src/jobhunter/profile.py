@@ -130,125 +130,55 @@ def append_application_log(
     return line
 
 
-# --- Mapping context --------------------------------------------------------
+def available_resume_files(profile: Profile, workspace: Path) -> list[dict[str, Any]]:
+    """Resume files from profile.documents that exist inside the workspace."""
+    root = Path(workspace).resolve()
+    files: list[dict[str, Any]] = []
 
-# Keywords that suggest a profile section is relevant to the visible page.
-# Matched against the lowercased snapshot text. Identity is always included;
-# documents/resume paths are never sent to the LLM.
-_SECTION_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "education": (
-        "education",
-        "school",
-        "university",
-        "college",
-        "degree",
-        "major",
-        "gpa",
-        "graduation",
-        "academic",
-        "coursework",
-        "institute",
-    ),
-    "experience": (
-        "experience",
-        "employment",
-        "employer",
-        "work history",
-        "job title",
-        "company",
-        "designation",
-        "responsibilities",
-        "internship",
-        "currently work",
-    ),
-    "projects": ("project", "portfolio"),
-    "skills": ("skill", "technolog", "expertise", "programming", "framework"),
-    "certifications": ("certif", "license", "licence", "credential"),
-    "languages": ("language", "proficiency", "fluent"),
-    "defaults": (
-        "authorization",
-        "authorisation",
-        "authorized",
-        "authorised",
-        "visa",
-        "sponsor",
-        "notice period",
-        "earliest start",
-        "available to start",
-        "start date",
-        "salary expectation",
-        "expected salary",
-        "expected ctc",
-        "compensation",
-        "relocate",
-        "willing to",
-    ),
-}
+    def add(name: str, raw: str | None, tags: list[str], default: bool) -> None:
+        if not raw:
+            return
+        candidate = Path(raw).expanduser()
+        resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
+        try:
+            relative = resolved.relative_to(root).as_posix()
+        except ValueError:
+            return
+        if not resolved.is_file():
+            return
+        files.append(
+            {
+                "name": name or resolved.name,
+                "path": relative,
+                "absolute_path": str(resolved),
+                "tags": list(tags),
+                "default": default,
+            }
+        )
+
+    add("default_resume", profile.documents.default_resume, [], True)
+    for doc in profile.documents.resumes:
+        add(doc.name, doc.path, doc.tags, False)
+    return files
 
 
-def relevant_profile_sections(snapshot_text: str) -> list[str]:
-    haystack = snapshot_text.casefold()
-    sections = ["identity"]
-    for section, keywords in _SECTION_KEYWORDS.items():
-        if any(keyword in haystack for keyword in keywords):
-            sections.append(section)
-    return sections
-
-
-def filter_profile_for_mapping(
+def profile_context_payload(
     profile: Profile,
     answers: AnswersFile,
-    snapshot_text: str,
+    workspace: Path,
 ) -> dict[str, Any]:
-    """Build the only profile payload the field-mapper sees.
+    """Complete non-secret context for the browser-operator agent.
 
-    Includes identity, sections whose keywords appear in the snapshot, fixed
-    saved answers, and portal notes matching a portal named in the page text.
-    Never reads sensitive.yaml and never includes document paths.
+    Includes the full profile, saved answers, today's date, and resolved resume
+    file paths inside the workspace. sensitive.yaml is never loaded or included.
     """
-    sections = relevant_profile_sections(snapshot_text)
-    dumped = profile.model_dump(mode="json")
-    profile_slice = {section: dumped.get(section) for section in sections}
-
-    fixed_answers: list[dict[str, Any]] = []
-    for entry in answers.answers:
-        if entry.mode != "fixed":
-            continue
-        if not entry.answer.strip() and not entry.variants:
-            continue
-        item: dict[str, Any] = {"question": entry.question, "answer": entry.answer}
-        if entry.variants:
-            item["variants"] = entry.variants
-        fixed_answers.append(item)
-
-    haystack = snapshot_text.casefold()
-    notes = [
-        {"portal": note.portal, "note": note.note}
-        for note in answers.portal_notes
-        if note.portal and note.portal.casefold() in haystack
-    ]
-
-    payload: dict[str, Any] = {
-        "profile": profile_slice,
+    return {
+        "profile": profile.model_dump(mode="json"),
+        "answers": answers.model_dump(mode="json"),
         "today": date.today().isoformat(),
+        "resumes": available_resume_files(profile, workspace),
+        "workspace_root": str(Path(workspace).resolve()),
     }
-    if fixed_answers:
-        payload["fixed_answers"] = fixed_answers
-    if notes:
-        payload["portal_notes"] = notes
-    # Resume metadata for upload controls: names/tags only, never local paths.
-    default_resume = profile.documents.default_resume
-    resume_entries = [
-        {"name": r.name, "tags": list(r.tags)} for r in profile.documents.resumes if r.name
-    ]
-    if default_resume or resume_entries:
-        payload["documents"] = {
-            "default_resume_available": bool(default_resume)
-            or any(r.path for r in profile.documents.resumes),
-            "default_resume_name": Path(default_resume).name if default_resume else "",
-            "resumes": resume_entries,
-        }
-    return payload
 
 
 def resume_path_issues(profile: Profile, workspace: Path) -> list[str]:

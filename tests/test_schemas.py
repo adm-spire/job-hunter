@@ -3,68 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from jobhunter.schemas import (
-    FieldCheck,
-    FieldMapping,
-    FillPlan,
-    Profile,
-    Question,
-    Skipped,
-    VerificationReport,
-)
-
-
-def test_fill_plan_roundtrip() -> None:
-    plan = FillPlan(
-        fill=[
-            FieldMapping(
-                ref="e20",
-                kind="text",
-                value="Ada",
-                confidence=0.98,
-                source="profile.identity.first_name",
-            ),
-            FieldMapping(
-                ref="e26",
-                kind="select",
-                value="India",
-                option_label="India",
-                confidence=0.9,
-                source="profile.identity.address.country",
-            ),
-        ],
-        questions=[Question(ref="e33", label="DOB", question="DOB?", why="sensitive")],
-        skipped=[Skipped(ref=None, label="Resume", reason="Manual file upload")],
-    )
-    dumped = plan.model_dump_json()
-    restored = FillPlan.model_validate_json(dumped)
-    assert restored == plan
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"ref": "e1", "kind": "text", "value": "x", "confidence": 1.5, "source": "s"},
-        {"ref": "e1", "kind": "text", "value": "x", "confidence": -0.1, "source": "s"},
-        {"ref": "e1", "kind": "banana", "value": "x", "confidence": 0.5, "source": "s"},
-        {"ref": "e1", "kind": "text", "value": "x", "confidence": 0.5},
-        {"kind": "text", "value": "x", "confidence": 0.5, "source": "s"},
-    ],
-)
-def test_field_mapping_validation(kwargs: dict) -> None:
-    with pytest.raises(ValidationError):
-        FieldMapping(**kwargs)
-
-
-def test_question_why_validation() -> None:
-    with pytest.raises(ValidationError):
-        Question(question="x", why="other")
-
-
-def test_fill_plan_defaults() -> None:
-    plan = FillPlan()
-    assert plan.fill == [] and plan.questions == [] and plan.skipped == []
-    assert FillPlan.model_validate({"fill": []}).fill == []
+from jobhunter.schemas import Profile
 
 
 def test_profile_allows_blank_yaml_values() -> None:
@@ -88,21 +27,31 @@ def test_profile_allows_blank_yaml_values() -> None:
                 "earliest_start": None,
                 "salary_expectation": {"amount": None, "currency": "", "period": ""},
                 "willing_to_relocate": None,
+                "marketing_opt_in": False,
+                "eeo_preference": "Prefer not to say",
+                "phone_country_code": "+91",
             },
             "documents": {"default_resume": None, "resumes": []},
         }
     )
     assert profile.identity.first_name is None
-    assert profile.defaults.salary_expectation.amount is None
+    assert profile.defaults.phone_country_code == "+91"
+    assert profile.defaults.eeo_preference == "Prefer not to say"
 
 
-def test_verification_report_counts() -> None:
-    report = VerificationReport(
-        checks=[
-            FieldCheck(ref="e1", status="verified"),
-            FieldCheck(ref="e2", status="mismatch"),
-            FieldCheck(ref="e3", status="missing"),
-        ]
+def test_profile_normalises_skill_dicts_and_numeric_phone() -> None:
+    profile = Profile.model_validate(
+        {
+            "identity": {"phone": 9000000000},
+            "skills": [{"name": "Python"}, "SQL"],
+            "languages": ["English", {"name": "Hindi"}],
+        }
     )
-    assert report.verified_count == 1
-    assert report.problem_count == 2
+    assert profile.identity.phone == "9000000000"
+    assert profile.skills == ["Python", "SQL"]
+    assert [lang.name for lang in profile.languages] == ["English", "Hindi"]
+
+
+def test_profile_invalid_type_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Profile.model_validate({"education": "not-a-list"})
