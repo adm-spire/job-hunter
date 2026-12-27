@@ -13,10 +13,9 @@ from rich.text import Text
 
 from .agent import MissingAPIKeyError
 from .mcp_client import (
-    BrowserHands,
     McpError,
     browser_error_hint,
-    open_playwright_session,
+    open_playwright_tools,
     playwright_connection,
     session_name,
     uses_browser_extension,
@@ -30,11 +29,10 @@ from .profile import (
     resume_path_issues,
 )
 from .runtime import run_fill
-from .snapshot import field_states, parse_snapshot
 from .ui import TerminalUI
 
 app = typer.Typer(
-    help="Personal-use job application autofill agent (fill only, all clicks manual).",
+    help="Personal-use agentic browser autofill assistant (full Playwright MCP tools, per-action approval).",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -63,7 +61,7 @@ def _announce_browser_attach() -> None:
             "A connect page will open in Chrome/Edge. Approve the connection and\n"
             "select the tab (or its tab group) that has your job application form.\n"
             f"The controlled tab group is named '{escape(name)}'.\n"
-            "If you select nothing you get a blank tab and this command will stop.\n"
+            "If you select nothing you get a blank tab; pick the application tab.\n"
             "Waiting for the connection...",
             title="Attach to browser",
             border_style="cyan",
@@ -72,20 +70,23 @@ def _announce_browser_attach() -> None:
 
 
 def _page_is_usable(raw: str) -> tuple[bool, str, str, int]:
-    doc = parse_snapshot(raw)
-    states = field_states(doc)
-    url = doc.page_url.strip()
-    title = doc.page_title.strip()
+    title = ""
+    url = ""
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- Page URL:"):
+            url = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("- Page Title:"):
+            title = stripped.split(":", 1)[1].strip()
+    refs = raw.count("[ref=")
     blocked = ("about:", "chrome://", "edge://", "devtools://", "chrome-extension://")
-    usable = bool(url) and not url.startswith(blocked) and bool(states)
-    return usable, title, url, len(states)
+    usable = bool(url) and not url.startswith(blocked) and refs > 0
+    return usable, title, url, refs
 
 
 async def _snapshot_once() -> str:
-    async with open_playwright_session() as toolset:
-        hands = BrowserHands(toolset)
-        await hands.snapshot()
-        return hands.raw_snapshot
+    async with open_playwright_tools() as mcp_tools:
+        return await mcp_tools.call("browser_snapshot", {})
 
 
 @app.command("attach")
@@ -115,7 +116,7 @@ def attach_cmd() -> None:
             Panel.fit(
                 f"Page: {escape(title or '(untitled)')}\n"
                 f"URL: {escape(url or '(none)')}\n"
-                f"Fillable fields: {count}\n\n"
+                f"Interactive refs found: {count}\n\n"
                 "No usable job form page detected. Re-run attach and, on the Playwright\n"
                 "connect page, select your application tab (or drag it into the\n"
                 f"'{name}' tab group).",
@@ -128,7 +129,7 @@ def attach_cmd() -> None:
         Panel.fit(
             f"Page: {escape(title or '(untitled)')}\n"
             f"URL: {escape(url)}\n"
-            f"Fillable fields: {count}\n"
+            f"Interactive refs found: {count}\n"
             f"Session tab group: {name}",
             title="Attached to tab",
             border_style="green",
@@ -146,13 +147,8 @@ def snapshot_cmd(data_dir: Path | None = _DATA_DIR_OPTION) -> None:
 
     _announce_browser_attach()
 
-    async def _run() -> str:
-        async with open_playwright_session() as toolset:
-            hands = BrowserHands(toolset)
-            return await hands.snapshot()
-
     try:
-        text = asyncio.run(_run())
+        text = asyncio.run(_snapshot_once())
     except McpError as exc:
         console.print(f"[red]{escape(browser_error_hint(exc))}[/red]")
         raise typer.Exit(1) from exc
@@ -173,7 +169,7 @@ def snapshot_cmd(data_dir: Path | None = _DATA_DIR_OPTION) -> None:
         console.print(
             Panel.fit(
                 f"Page: {escape(title or '(untitled)')}  ·  URL: {escape(url or '(none)')}  ·  "
-                f"Fillable fields: {count}\n"
+                f"Interactive refs found: {count}\n"
                 "No usable job form page detected. Re-run and pick your application tab on the\n"
                 f"Playwright connect page (or drag it into the '{escape(session_name())}' tab group).",
                 title="Attached page looks empty",
@@ -279,6 +275,48 @@ def fill_cmd(
         )
         raise typer.Exit(1) from exc
     raise typer.Exit(code)
+
+
+@app.command("connect")
+def connect_cmd(
+    server: str = typer.Option(
+        None, "--server", help="Backend URL, e.g. https://jobhunter-api.azurecontainerapps.io"
+    ),
+    token: str = typer.Option(None, "--token", help="Runner pairing token from the web UI"),
+) -> None:
+    """Connect this machine's browser as the local runner for the web UI."""
+    load_dotenv()
+    server = (server or os.getenv("JOBHUNTER_SERVER", "")).strip()
+    token = (token or os.getenv("JOBHUNTER_RUNNER_TOKEN", "")).strip()
+    if not server or not token:
+        console.print("[red]Provide --server and --token (or JOBHUNTER_SERVER / JOBHUNTER_RUNNER_TOKEN).[/red]")
+        raise typer.Exit(1)
+    from .runner_client import RunnerClient
+
+    client = RunnerClient(server=server, token=token, workspace=Path.cwd())
+    try:
+        asyncio.run(client.run_forever())
+    except KeyboardInterrupt:
+        console.print("\n[cyan]Runner disconnected.[/cyan]")
+
+
+@app.command("serve")
+def serve_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address"),
+    port: int = typer.Option(8000, "--port", help="Port"),
+    reload: bool = typer.Option(False, "--reload", help="Auto-reload for local development"),
+) -> None:
+    """Run the JobHunter FastAPI backend + UI API server locally."""
+    load_dotenv()
+    import uvicorn
+
+    uvicorn.run(
+        "jobhunter.server.main:create_app",
+        factory=True,
+        host=host,
+        port=port,
+        reload=reload,
+    )
 
 
 def main() -> None:

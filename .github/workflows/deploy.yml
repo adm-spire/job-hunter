@@ -1,0 +1,42 @@
+name: Build and deploy to Azure Container Apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ${{ secrets.ACR_NAME }}.azurecr.io
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: ACR login
+        run: az acr login --name ${{ secrets.ACR_NAME }}
+
+      - name: Build and push API image
+        run: |
+          docker build -f Dockerfile.api -t "$REGISTRY/jobhunter-api:${{ github.sha }}" -t "$REGISTRY/jobhunter-api:latest" .
+          docker push "$REGISTRY/jobhunter-api:${{ github.sha }}"
+          docker push "$REGISTRY/jobhunter-api:latest"
+
+      - name: Build and push web image
+        run: |
+          docker build -f web/Dockerfile -t "$REGISTRY/jobhunter-web:${{ github.sha }}" -t "$REGISTRY/jobhunter-web:latest" web
+          docker push "$REGISTRY/jobhunter-web:${{ github.sha }}"
+          docker push "$REGISTRY/jobhunter-web:latest"
+
+      - name: Update Container Apps
+        run: |
+          az containerapp update --name "${{ secrets.API_APP_NAME }}" --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
+            --image "$REGISTRY/jobhunter-api:${{ github.sha }}"
+          az containerapp update --name "${{ secrets.WEB_APP_NAME }}" --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
+            --image "$REGISTRY/jobhunter-web:${{ github.sha }}"

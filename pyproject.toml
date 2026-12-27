@@ -5,14 +5,22 @@ description = "Personal-use job application autofill agent"
 readme = "AGENTS.md"
 requires-python = ">=3.11"
 dependencies = [
+    "azure-storage-blob>=12.31.1",
     "deepagents>=0.7.55",
+    "fastapi>=0.168.5",
+    "httpx>=0.29.0",
     "langchain-deepseek>=1.2.1",
     "langchain-mcp-adapters>=0.3.2",
+    "psycopg[binary]>=3.3.11",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.37",
     "pyyaml>=6.0.5",
     "rich>=15.0.0",
+    "sqlalchemy>=2.1.10",
     "typer>=0.29.5",
+    "uvicorn[standard]>=0.58.0",
+    "websockets>=17.4",
 ]
 
 [project.scripts]

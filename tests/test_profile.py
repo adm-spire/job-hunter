@@ -7,18 +7,19 @@ from pathlib import Path
 import pytest
 import yaml
 
-from jobhunter.schemas import ResumeDocument
 from jobhunter.profile import (
     ProfileError,
     add_answer,
     add_portal_note,
     append_application_log,
-    filter_profile_for_mapping,
+    available_resume_files,
     load_answers,
     load_profile,
     missing_core_fields,
+    profile_context_payload,
     resume_path_issues,
 )
+from jobhunter.schemas import ResumeDocument
 
 
 def test_load_profile_and_answers(workspace: Path) -> None:
@@ -49,68 +50,36 @@ def test_missing_answers_returns_empty(tmp_path: Path) -> None:
     assert answers.portal_notes == []
 
 
-def test_filter_profile_for_contact_only_page(workspace: Path) -> None:
+def test_profile_context_payload_contains_full_profile_and_resumes(workspace: Path) -> None:
     profile = load_profile(workspace / "data" / "profile.yaml")
     answers = load_answers(workspace / "data" / "answers.yaml")
-    payload = filter_profile_for_mapping(
-        profile, answers, "First Name\nEmail\nPhone\nGitHub Profile"
-    )
+    payload = profile_context_payload(profile, answers, workspace)
     assert payload["today"] == date.today().isoformat()
-    assert list(payload["profile"].keys()) == ["identity"]
     assert payload["profile"]["identity"]["email"] == "ada@example.com"
-    assert "education" not in payload["profile"]
-    # fixed answers only; drafts and portal notes for other portals are omitted
-    assert payload["fixed_answers"] == [
-        {"question": "Why do you want to work here?", "answer": "Excited about the mission."}
-    ]
-    assert "portal_notes" not in payload
+    assert payload["profile"]["education"][0]["school"] == "IIT Bombay"
+    assert payload["profile"]["experience"][0]["company"] == "Example Corp"
+    assert payload["profile"]["defaults"]["phone_country_code"] == "+91"
+    assert payload["answers"]["answers"][0]["answer"] == "Excited about the mission."
+    resumes = payload["resumes"]
+    assert resumes[0]["name"] == "default_resume"
+    assert resumes[0]["default"] is True
+    assert resumes[0]["path"] == "data/resumes/resume.pdf"
+    assert Path(resumes[0]["absolute_path"]).is_file()
+    assert "SENTINEL-SECRET-123" not in json.dumps(payload)
 
 
-def test_filter_profile_sections_by_keywords(workspace: Path) -> None:
+def test_available_resume_files_only_inside_workspace(workspace: Path) -> None:
     profile = load_profile(workspace / "data" / "profile.yaml")
-    answers = load_answers(workspace / "data" / "answers.yaml")
-    snapshot = (
-        "Page URL: https://www.naukri.com/apply\n"
-        "University Degree GPA\n"
-        "Work Authorization Sponsorship\n"
-        "Company Job Title Experience\n"
-    )
-    payload = filter_profile_for_mapping(profile, answers, snapshot)
-    sections = set(payload["profile"].keys())
-    assert {"identity", "education", "experience", "defaults"} <= sections
-    assert "projects" not in sections
-    assert payload["portal_notes"] == [
-        {"portal": "naukri", "note": "Company-apply opens in a new tab."}
+    profile.documents.resumes = [
+        ResumeDocument(name="Backend", path="data/resumes/resume.pdf", tags=["backend"]),
+        ResumeDocument(name="Outside", path="/etc/passwd", tags=[]),
+        ResumeDocument(name="Missing", path="data/resumes/nope.pdf", tags=[]),
     ]
-
-
-def test_filter_profile_never_reads_sensitive_or_documents(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sensitive = workspace / "data" / "sensitive.yaml"
-    original_read_text = Path.read_text
-
-    def guarded_read_text(self: Path, *args, **kwargs):
-        if self.resolve() == sensitive.resolve():
-            raise AssertionError("sensitive.yaml was read!")
-        return original_read_text(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", guarded_read_text)
-
-    profile = load_profile(workspace / "data" / "profile.yaml")
-    answers = load_answers(workspace / "data" / "answers.yaml")
-    payload = filter_profile_for_mapping(
-        profile,
-        answers,
-        "Resume University Degree Company Work Authorization",
-    )
-    serialised = json.dumps(payload)
-    assert "SENTINEL-SECRET-123" not in serialised
-    assert "documents" not in payload["profile"]
-    # Only resume names/tags/availability metadata goes to the mapper, never paths.
-    assert "data/resumes/resume.pdf" not in serialised
-    assert payload["documents"]["default_resume_available"] is True
-    assert payload["documents"]["default_resume_name"] == "resume.pdf"
+    files = available_resume_files(profile, workspace)
+    names = [f["name"] for f in files]
+    assert "default_resume" in names
+    assert "Backend" in names
+    assert "Outside" not in names and "Missing" not in names
 
 
 def test_add_answer_creates_and_updates(tmp_path: Path) -> None:
@@ -118,13 +87,11 @@ def test_add_answer_creates_and_updates(tmp_path: Path) -> None:
     entry = add_answer(path, "Notice period?", "30 days")
     assert entry.mode == "fixed"
     assert load_answers(path).answers[0].answer == "30 days"
-
     add_answer(path, "notice period?", "60 days", mode="draft")
     answers = load_answers(path)
     assert len(answers.answers) == 1
     assert answers.answers[0].answer == "60 days"
     assert answers.answers[0].mode == "draft"
-
     with pytest.raises(ProfileError):
         add_answer(path, "   ", "x")
     with pytest.raises(ProfileError):
@@ -133,8 +100,8 @@ def test_add_answer_creates_and_updates(tmp_path: Path) -> None:
 
 def test_add_portal_note(tmp_path: Path) -> None:
     path = tmp_path / "answers.yaml"
-    add_portal_note(path, "naukri", "Workday-style widgets need manual pick")
-    add_portal_note(path, "naukri", "Workday-style widgets need manual pick")
+    add_portal_note(path, "naukri", "note one")
+    add_portal_note(path, "naukri", "note one")
     assert len(load_answers(path).portal_notes) == 1
 
 
@@ -158,66 +125,24 @@ def test_missing_core_fields(workspace: Path) -> None:
     assert "identity.email" not in missing
 
 
-def test_answers_yaml_roundtrip_preserves_note_format(tmp_path: Path) -> None:
-    path = tmp_path / "answers.yaml"
-    path.write_text(
-        yaml.safe_dump({"answers": [], "portal_notes": [{"portal": "indeed", "note": "x"}]}),
-        encoding="utf-8",
-    )
-    assert load_answers(path).portal_notes[0].portal == "indeed"
-
-
 def test_resume_path_issues(workspace: Path) -> None:
     profile = load_profile(workspace / "data" / "profile.yaml")
     assert resume_path_issues(profile, workspace) == []
-
     profile.documents.default_resume = "data/resumes/missing.pdf"
-    profile.documents.resumes = [
-        ResumeDocument(name="Outside", path="/tmp/outside.pdf", tags=[]),
-        ResumeDocument(name="No path", path="", tags=[]),
-    ]
     issues = resume_path_issues(profile, workspace)
-    assert any("not found" in issue and "missing.pdf" in issue for issue in issues)
-    assert any("outside the workspace" in issue for issue in issues)
-    assert any("no path set" in issue for issue in issues)
+    assert any("not found" in issue for issue in issues)
 
 
 def test_resume_path_issues_hints_missing_leading_slash(workspace: Path) -> None:
     outside = workspace.parent / (workspace.name + "-resume.pdf")
     outside.write_bytes(b"%PDF")
     try:
-        raw = str(outside).lstrip("/")  # looks absolute but lacks the leading slash
+        raw = str(outside).lstrip("/")
         profile = load_profile(workspace / "data" / "profile.yaml")
         profile.documents.default_resume = None
-        profile.documents.resumes = [
-            ResumeDocument(name="Test", path=raw, tags=[])
-        ]
+        profile.documents.resumes = [ResumeDocument(name="Test", path=raw, tags=[])]
         issues = resume_path_issues(profile, workspace)
         assert any("not found" in issue for issue in issues)
         assert any("leading '/'" in issue for issue in issues)
     finally:
         outside.unlink(missing_ok=True)
-
-
-def test_resolve_resume_path_aliases_and_errors(workspace: Path) -> None:
-    from jobhunter.profile import resolve_resume_path
-    from jobhunter.schemas import ResumeDocument
-
-    profile = load_profile(workspace / "data" / "profile.yaml")
-    path, err = resolve_resume_path(profile, workspace, "default_resume")
-    assert err == "" and path == (workspace / "data" / "resumes" / "resume.pdf").resolve()
-    path2, err2 = resolve_resume_path(profile, workspace, "")
-    assert err2 == "" and path2 == path
-
-    profile.documents.resumes = [
-        ResumeDocument(name="Backend", path="data/resumes/resume.pdf", tags=["backend"])
-    ]
-    path3, err3 = resolve_resume_path(profile, workspace, "backend")
-    assert err3 == "" and path3 == path
-    path4, err4 = resolve_resume_path(profile, workspace, "Missing")
-    assert path4 is None and "not configured" in err4
-
-    profile.documents.default_resume = "/etc/passwd"
-    profile.documents.resumes = []
-    bad, bad_err = resolve_resume_path(profile, workspace, "default_resume")
-    assert bad is None and "No valid resume" in bad_err

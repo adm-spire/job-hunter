@@ -58,6 +58,7 @@ def workspace(tmp_path: Path) -> Path:
                     "willing_to_relocate": True,
                     "marketing_opt_in": False,
                     "eeo_preference": "Prefer not to say",
+                    "phone_country_code": "+91",
                 },
                 "documents": {"default_resume": "data/resumes/resume.pdf", "resumes": []},
             },

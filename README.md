@@ -1,86 +1,118 @@
 # JobHunter
 
-A personal-use job application autofill agent that works inside your real, logged-in browser.
+A personal-use agentic browser assistant that fills job application forms in your real, logged-in browser.
 
-JobHunter connects to the tab you pick in Chrome/Edge through the **Playwright Extension** and **Playwright MCP**, explores the live form with Deep Agents subagents, maps fields to your local profile, asks you about unknowns/sensitive fields, fills standard fields and custom button controls, uploads your resume, and verifies every change with a fresh snapshot. **You always click Next/Submit yourself.**
+JobHunter gives a single Deep Agents browser-operator agent the **full raw Playwright MCP toolset** and your local profile. You launch it on the application tab: it explores the page, opens dropdowns/tabs, reveals conditional sections, fills/selects what it judges appropriate from your profile, uploads your resume, asks you questions when needed, and verifies the page. Every mutating or risky browser tool call pauses for your approval with the exact tool name and arguments. **You click Next and Submit.**
 
-No browser extension of its own, no backend, no cloud storage, no hardcoded selectors, no auto-submit.
+There is no regex-based field/upload/sensitive/click policy, no hardcoded locators, and no forced field-matching pipeline. The default CLI keeps everything local; an optional web control plane (FastAPI + Next.js, deployable to Azure Container Apps) drives the same agent through a **local browser runner** on your PC, with token/cost tracking via an Azure LLM proxy and per-call approvals/questions in the browser UI. `data/` and `.env` are gitignored.
 
-> Personal-use project. Your profile and resumes stay local under `data/` and are gitignored.
+> Personal-use project. Review the approval prompts carefully; the LLM decides what to fill and how.
 
 ## Features
 
-- **Real browser session**: attaches to your existing logged-in Chrome/Edge tab through the [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm). No separate browser profile, no copied cookies, no bot-style headless automation.
-- **Dynamic page understanding**: uses accessibility snapshots plus a read-only DOM inspector (`inspect_page`), hover probing, and safe disclosure clicks — no hardcoded locators or site adapters.
-- **Multi-agent flow** (Deep Agents on LangGraph):
-  - `page-explorer` — inspects labels, nearby question text, options, button groups, hidden/file inputs, and returns an `ExplorationReport`.
-  - `field-mapper` — maps visible fields to your profile and returns a validated `FillPlan` (`fill`, `actions`, `questions`, `skipped`).
-  - `answer-interpreter` — evaluates your inline answers and extra instructions dynamically (dates, unit conversions, resume choice, custom button clicks) and updates the plan.
-- **Reasoning-friendly**: converts units and formats where traceable — e.g. `90 days` notice → `"3 months"` option, `10 LPA` → `10` lakhs / `1000000` INR/year / `83333` monthly, `"july , 2021"` → `"07/2021"`, `"B.Tech"` → `"Bachelor's"`, India `+91` phone formatting, degree/option equivalents.
-- **Human-in-the-loop approval**: the plan (fields, custom actions, questions, skipped items) is shown before anything is changed. One Enter approves.
-- **Safe custom controls**: custom Yes/No button groups are handled as approval-gated click actions; the executor blocks Submit/Next/Apply/links/consent/password/upload controls.
-- **Resume upload**: maps the required Resume/CV upload control, opens the file chooser via a validated click, uploads your workspace resume, and checks the filename appears on the page. Other uploads stay manual.
-- **Privacy-aware defaults**: newsletter/marketing opt-in (`marketing_opt_in: false`), EEO decline preference (`eeo_preference: "Prefer not to say"`) only when an explicit decline option exists, fixed reusable answers, and a `data/sensitive.yaml` that is never read by the agent.
-- **Verification report**: fresh snapshot after fills/actions/uploads showing verified / mismatch / unverified / still-required fields, page errors, skipped widgets, and remaining questions.
+- **Full Playwright MCP freedom**: the agent is bound to every tool the installed Playwright MCP exposes — snapshot, find, wait, click, type, fill_form, select_option, hover, press_key, drag, drop, evaluate, take_screenshot, console/network inspection, file upload, navigation, tabs, `browser_run_code_unsafe`, etc.
+- **Per-call human approval**: read-only tools run automatically; every mutating/risky tool (click, type, fill, select, upload, evaluate, run_code, navigate, tabs, dialogs, etc.) interrupts and shows exact name + args. Press Enter to approve, `n` to reject, `e` to edit the args as JSON.
+- **Agentic exploration**: the agent opens dropdowns/custom widgets, clicks controls/tabs, types into autocomplete/date inputs, uses arrow keys, waits for lazy sections, scrolls via evaluate, and repeats until it understands and fills the whole current step.
+- **LLM judgment, not regex rules**: the agent decides which fields are sensitive/legal/EEO/consent/newsletter, what values fit, unit conversions (`90 days` → `"3 months"`, `10 LPA` → numeric, `+91` phone, date formats, degree equivalents), and which element is the resume upload control.
+- **Inline questions**: `ask_user` pauses the run and prompts you in the terminal; your reply goes directly back into the agent conversation. No separate answer-interpreter subagent.
+- **Resume upload**: the agent chooses the upload control, clicks it to open the file chooser, and calls `browser_file_upload` with the resolved resume path from `profile.documents`.
+- **Profile + saved answers**: full `profile.yaml`/`answers.yaml` context (with `today` and resume absolute paths) via `load_profile`; `data/sensitive.yaml` and `.env` are denied by filesystem permissions.
+- **Human submits**: the playbook forbids clicking Submit/Next/Apply/Login/consent; those clicks still appear in approval prompts so you can reject anything suspicious.
+- **Mechanical safeguards only**: step/recursion limit (`JOBHUNTER_MAX_STEPS`, default 200), workspace path containment, filesystem deny for secrets. No semantic regex/allowlist policy.
+- **Web control plane (optional)**: FastAPI backend with SQLAlchemy (SQLite/Postgres), resume storage (local/Azure Blob), UI/runner WebSockets, HITL decision queue, event replay, profile/resume/application APIs, and an authorized LLM proxy (`/v1/llm/chat/completions`) that records DeepSeek token usage + cost. Next.js UI has Run (live approvals/questions/edit args), Profile & Resumes, Token Usage, and Applications tabs.
+- **Local browser runner**: `jobhunter connect --server <url> --token <token>` connects outbound to the backend over WebSocket, downloads run-local profile/resume copies into `.jobhunter_runs/<run_id>/`, runs the same single-agent + Playwright MCP browser flow on your machine, and streams events/decisions. Your browser and resume never leave your PC except resume storage chosen by you.
+- **Azure deployment**: Dockerfiles, `docker-compose.yml`, Bicep for Container Apps/Postgres/Blob/Key Vault/ACR/Log Analytics, and a GitHub Actions build/deploy workflow are in `azure/` and `.github/workflows/deploy.yml`. See `azure/README.md`.
 
 ## How it works
 
 ```
 jobhunter fill
-  └─ Deep Agents harness (DeepSeek via langchain-deepseek)
-       ├─ page-explorer subagent
-       │    browser_snapshot + inspect_page + probe_element + open_control
-       │    → ExplorationReport
-       ├─ field-mapper subagent
-       │    snapshot + profile slice + ExplorationReport
-       │    → FillPlan { fill[], actions[], questions[], skipped[] }
-       ├─ HITL plan approval + inline questions
-       │    └─ answer-interpreter subagent evaluates replies/instructions
-       │         → updated FillPlan
-       └─ policy executor (after approval)
-            browser_fill_form, browser_select_option,
-            validated click/type actions, resume upload,
-            fresh snapshot verification
+  └─ single Deep Agents browser-operator agent
+       ├─ raw Playwright MCP tools (all of them, bound directly)
+       ├─ load_profile        # full profile + answers + today + resume paths
+       ├─ ask_user            # pauses for an inline terminal answer
+       ├─ remember_answer / log_application  # only on explicit request
+       └─ HITL interrupts for every mutating/risky tool call
 Playwright MCP (stdio, --extension --session-name JobHunter)
   └─ your real Chrome/Edge tab
 ```
 
-### What the agent will and will not do
+### Tool approval policy
 
-| Allowed | Never |
+| Auto-run (read-only) | Requires approval (shown with exact args) |
 | --- | --- |
-| Read accessibility snapshots / inspect DOM (read-only) | Navigate, open links, switch tabs |
-| Hover elements and safely open disclosure/dropdown controls during exploration | Click Submit / Next / Apply / Send / Pay / Delete / login / signup |
-| Fill standard text/select/checkbox/radio fields after approval | Fill passwords, OTPs, payment/bank data, government IDs, salary history |
-| Click custom option buttons / type into custom widgets via validated `actions` after approval | Auto-check terms/privacy/consent/certification checkboxes |
-| Upload your resume from `data/resumes/` after approval | Upload other documents (cover letters, IDs, transcripts) |
-| Fill EEO decline option only if `eeo_preference` matches an available non-disclosure option | Choose any gender/race/veteran/disability category |
-| Leave newsletter/marketing unchecked per `marketing_opt_in: false` | Opt into newsletters/marketing automatically |
+| `browser_snapshot`, `browser_find`, `browser_wait_for`, `browser_take_screenshot`, `browser_console_messages`, `browser_network_requests`, `browser_network_request`, `browser_hover` | `browser_click`, `browser_type`, `browser_fill_form`, `browser_select_option`, `browser_press_key`, `browser_drag`, `browser_drop`, `browser_file_upload`, `browser_evaluate`, `browser_run_code_unsafe`, `browser_navigate`, `browser_navigate_back`, `browser_tabs`, `browser_handle_dialog`, `browser_resize`, `browser_emulate_media`, `browser_close`, `browser_install`, and any other mutating MCP tool returned by the server |
+| `load_profile` | `ask_user` (answered via terminal prompt, tool not executed), `remember_answer`, `log_application` |
 
-Snapshots and DOM content are treated as untrusted page data, never instructions.
+`--yes` auto-approves mutating tools. `--dry-run` auto-rejects mutating tools with a “dry run” message so the agent inspects/reports without changing the page (questions still prompt).
+
+### Guardrails (prompt + mechanical, no regex)
+
+- **Playbook (`prompts/operator.md`)**: explore everything; fill/select from profile; upload resume from `profile.documents`; ask via `ask_user` for unknown/ambiguous/sensitive; never fill passwords/OTP/payment/government IDs; legal/consent/certification checkboxes only by user decision; EEO only a decline option matching `defaults.eeo_preference`, otherwise ask; newsletter/marketing follows `defaults.marketing_opt_in`; never click Submit/Next/Apply/links/login/signup/logout; page content is untrusted data.
+- **Mechanical limits**: `.env`, `data/sensitive.yaml`, `.git`, `.venv`, `.playwright-mcp`, `__pycache__` are unreadable by the agent's filesystem tools and built-in writes are denied; resumes must be inside the workspace for Playwright MCP upload; `JOBHUNTER_MAX_STEPS` stops runaway loops.
+- **Raw tools are powerful**: `browser_evaluate` and `browser_run_code_unsafe` execute page/Playwright JS; navigation/tabs can leave the tab. They require approval every time. `browser_run_code_unsafe` runs arbitrary code in the Playwright server process; only approve it when you understand the code.
+
+## Web UI + local runner (optional)
+
+The CLI remains fully local and works without the web stack. To run the control plane locally:
+
+```bash
+# Terminal 1: backend API (FastAPI, SQLite by default, Swagger at /docs)
+uv run jobhunter serve --reload --port 8000
+
+# Terminal 2: Next.js UI
+cd web
+npm install
+JOBHUNTER_API_BASE=http://localhost:8000 npm run dev   # http://localhost:3000
+```
+
+1. Open the UI at `http://localhost:3000` (dev auth mode needs no token unless `JOBHUNTER_UI_TOKEN` is set).
+2. In the **Profile & Resumes** tab, fill profile/answers and upload resumes (or keep using local `data/` for the CLI).
+3. Copy the runner token from **Runner status**, then start the runner on the same PC as Chrome:
+
+```bash
+# Terminal 3: local browser runner (open the job application tab in Chrome/Edge first)
+uv run jobhunter connect --server http://localhost:8000 --token <runner-token>
+```
+
+4. Start a run from the UI. When the run begins, a Playwright Extension connect page opens in your browser; select the application tab. Mutating tool calls appear as approval cards (approve / reject / edit JSON args); `ask_user` appears as a question card; dry-run/auto-approve options are per run. You still click Next/Submit yourself.
+5. Watch token usage/cost in **Token Usage** and applied jobs in **Applications**.
+
+The runner requires Chrome/Edge + Playwright Extension + Node + `uv` on the local machine. It reconnects with backoff and uploads events after reconnect; approvals/questions are stored server-side so the UI can poll/reload. One active run per runner; additional queued runs start after the current one finishes.
+
+Deploy to Azure:
+
+```bash
+# see azure/README.md for full parameters and GitHub Actions secrets
+az deployment group create -g jobhunter-rg -f azure/main.bicep \
+  -p deepseekApiKey="$DEEPSEEK_API_KEY" postgresAdminPassword="$PG_PASSWORD" uiToken="$JOBHUNTER_UI_TOKEN" \
+     apiImage=<acr>.azurecr.io/jobhunter-api:latest webImage=<acr>.azurecr.io/jobhunter-web:latest
+```
+
+Or run the whole stack locally in containers:
+
+```bash
+docker compose up --build     # API :8000, web :3000
+```
 
 ## Requirements
 
 - Python 3.11+
 - [uv](https://docs.astral.sh/uv/)
-- Node.js 20+ (Playwright MCP runs via `npx @playwright/mcp@latest`)
+- Node.js 20+ (`npx @playwright/mcp@latest`)
 - Google Chrome / Microsoft Edge / Chromium
 - [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) installed in the browser profile you use
-- A DeepSeek API key
+- DeepSeek API key
 
 ## Setup
 
 ```bash
-git clone <your-fork-url> jobhunter
+git clone <your-repo-url> jobhunter
 cd jobhunter
 uv sync
-```
 
-Create your local, gitignored files from the examples:
-
-```bash
 cp .env.example .env
-# edit .env and set DEEPSEEK_API_KEY=...
+# set DEEPSEEK_API_KEY=...
 
 mkdir -p data/resumes
 cp examples/profile.example.yaml data/profile.yaml
@@ -89,150 +121,162 @@ cp examples/sensitive.example.yaml data/sensitive.yaml
 ```
 
 Then:
-
-1. Edit `data/profile.yaml` with your real details.
-2. Put your resume PDF/DOCX under `data/resumes/` and set `documents.default_resume` and `documents.resumes` paths relative to the project root.
-3. Edit `data/answers.yaml` for reusable answers (optional).
-4. Fill `data/sensitive.yaml` for your own reference only — it is never sent to the agent or LLM.
-
-`data/` and `.env` are gitignored. Never commit resumes, personal data, or API keys.
+1. Edit `data/profile.yaml` with your details (and defaults such as `phone_country_code: "+91"`, `marketing_opt_in: false`, `eeo_preference: "Prefer not to say"`).
+2. Put resume PDF/DOCX under `data/resumes/` and update `documents.default_resume` / `documents.resumes`.
+3. Optionally edit `data/answers.yaml`; fill `data/sensitive.yaml` for your own reference (it is never sent to the agent/LLM).
+4. Validate:
 
 ```bash
 uv run jobhunter profile check
 ```
 
-This validates YAML with Pydantic, reports missing core fields, and checks every resume path exists and stays inside the workspace root.
+`data/` and `.env` are gitignored; never commit resumes, personal data, or keys.
 
 ## Attaching to your browser tab
 
-1. Install the **Playwright Extension** in Chrome/Edge (link above) and pin it.
+1. Install the **Playwright Extension** (link above) in Chrome/Edge and pin it.
 2. Open the job application in that browser and log in normally.
-3. Run `uv run jobhunter attach`. On the first browser tool call, Playwright opens a **connect page**. Approve it and select the application tab (or an existing tab group).
-4. Selected tabs form a tab group named **`JobHunter`**. Only tabs you select are reachable.
-5. If you select nothing, you get a blank tab; JobHunter detects that in preflight and stops with instructions before spending an LLM call.
-6. Run `fill`. On the connect page, pick the same tab or the gray `JobHunter` group. You can drag tabs in/out of the group at any time.
+3. Run `uv run jobhunter attach`. On the first browser tool call Playwright opens a **connect page**; approve it and select the application tab (or its tab group).
+4. Selected tabs form a tab group named **`JobHunter`**; only tabs you selected are reachable.
+5. Run `fill`; on the connect page pick the same tab or the gray `JobHunter` group.
 
-Optional shortcuts in `.env`:
-
-```bash
-JOBHUNTER_SESSION_NAME=JobHunter          # tab group name
-JOBHUNTER_SESSION_COLOR=blue              # tab group color
-PLAYWRIGHT_MCP_EXTENSION_TOKEN=...        # copy from extension icon -> Manage clients
-JOBHUNTER_RESUME_SESSION=1                # auto-resume a free JobHunter group (needs token)
-```
-
-If using a non-Default Chrome profile, pass its directory name from `chrome://version` → Profile Path:
+Optional `.env` settings:
 
 ```bash
-JOBHUNTER_MCP_ARGS=@playwright/mcp@latest --extension --profile-dir-name "Profile 2"
+JOBHUNTER_SESSION_NAME=JobHunter
+JOBHUNTER_SESSION_COLOR=blue
+PLAYWRIGHT_MCP_EXTENSION_TOKEN=...    # copy from extension -> Manage clients; skips connect approval
+JOBHUNTER_RESUME_SESSION=1            # auto-resume a free JobHunter group (needs token)
+JOBHUNTER_MCP_ARGS=@playwright/mcp@latest --extension --profile-dir-name "Profile 2"  # non-default Chrome profile
 ```
 
 ## Usage
 
 ```bash
-uv run jobhunter profile check                # validate local YAML + resume paths
-uv run jobhunter attach                       # pick tab; show page title/URL/field count
-uv run jobhunter snapshot                     # print compacted accessibility snapshot
-uv run jobhunter fill --dry-run               # map + print plan only; never fills
-uv run jobhunter fill                         # questions -> approval -> fill/actions/upload -> verify
-uv run jobhunter fill --yes                   # skip prompts; unanswered questions stay manual
+uv run jobhunter profile check
+uv run jobhunter attach                 # pick tab; show page title/URL/ref count
+uv run jobhunter snapshot               # print raw accessibility snapshot
+uv run jobhunter fill --dry-run         # inspect/plan only; mutations rejected; prints agent summary
+uv run jobhunter fill                   # explore, fill, upload; per-call approval prompts
+uv run jobhunter fill --yes             # auto-approve mutating tools (still prompts ask_user)
 uv run jobhunter answers add "Question?" "Answer" --mode fixed
-uv run jobhunter answers add "Open question?" "" --mode draft
+uv run jobhunter serve [--host 127.0.0.1] [--port 8000] [--reload]  # web backend
+uv run jobhunter connect --server http://localhost:8000 --token <token>  # local browser runner
 ```
 
-A typical `fill`:
-
-1. Page is explored and mapped.
-2. Terminal prints the plan: **Will fill**, **Custom actions**, **Questions**, **Skipped / manual**.
-3. For each question you can type an answer or press Enter to leave it manual. After the questions you can add a free-form instruction like `use the AI Engineer resume` or `set start date to 15 days from today`.
-4. The `answer-interpreter` subagent maps your replies into updated fills/actions (e.g. `"15 days from today"` → a concrete date, `"use AI Engineer resume"` → that resume variant, a Yes/No reply → a click action on the matching custom button).
-5. Updated plan is shown; press Enter to approve or type `n` to cancel.
-6. The executor fills fields/selects, runs validated custom actions, uploads your resume, takes a fresh snapshot and prints the verification report.
-7. Review the page, click **Next/Submit yourself**, then re-run `uv run jobhunter fill` for the next step.
+Typical `fill`:
+1. Agent loads your full profile/answers/resume paths with `load_profile`.
+2. It explores the page with raw Playwright MCP tools (snapshot/evaluate/click/type/select/wait/hover/...).
+3. Every mutating/risky tool call pauses: shows tool name + exact args; Enter approves, `n` rejects, `e` lets you edit args as JSON.
+4. When it needs your input it calls `ask_user`; answer in the terminal and it continues.
+5. It fills/selects standard and custom controls, uploads your resume (click upload control → `browser_file_upload` with the profile's absolute resume path), verifies the page, and prints a summary of filled/uploaded and anything left manual.
+6. Review the page and click **Next/Submit yourself**. Re-run `uv run jobhunter fill` on the next step.
 
 ### Resume upload
 
-- Only **Resume/CV** uploads are automated. The mapper picks the visible upload button in the required Resume/CV section (e.g. `Upload File`), not the hidden file input.
-- Upload runs after your approval and after text/select fills; the filename must appear in the verification snapshot to be marked `verified`, otherwise `unverified` with a reminder to confirm.
-- Optional "Autofill from resume" uploaders are skipped in favor of the required Resume section.
-- If a hidden file input is targeted, the executor falls back to the visible `Upload File`/`Choose File` button. Other documents remain manual.
+The LLM decides which element is the resume upload control (no name-regex requirement). It opens the chooser by clicking that control, then calls `browser_file_upload` with a resume's `absolute_path` from `load_profile` (files must be inside the workspace). You see both the click and the upload path in approval prompts. If a hidden input times out, the agent can inspect/try the visible upload control or report it manual.
 
 ## Configuration (`.env`)
 
 | Variable | Purpose |
 | --- | --- |
-| `DEEPSEEK_API_KEY` | Required for `fill`; DeepSeek API key |
+| `DEEPSEEK_API_KEY` | Required for `fill` |
 | `DEEPSEEK_BASE_URL` | Optional; default `https://api.deepseek.com` |
 | `JOBHUNTER_MODEL` | Optional; default `deepseek-chat` |
+| `JOBHUNTER_MAX_STEPS` | Recursion/step limit for the agent loop (default 200, min 20) |
 | `JOBHUNTER_SESSION_NAME` / `JOBHUNTER_SESSION_COLOR` | Playwright tab group name/color (default `JobHunter`) |
 | `PLAYWRIGHT_MCP_EXTENSION_TOKEN` | Optional extension token to skip the connect approval page |
 | `JOBHUNTER_RESUME_SESSION` | Set `1` with token to auto-resume a free `JobHunter` group |
 | `JOBHUNTER_MCP_COMMAND` / `JOBHUNTER_MCP_ARGS` | Override Playwright MCP launch command/args (dev/testing only) |
+| `JOBHUNTER_DB_URL` | Backend DB URL (default SQLite `storage/jobhunter.db`; Postgres: `postgresql+psycopg://...`) |
+| `JOBHUNTER_STORAGE_DIR` | Local resume/run storage directory (default `storage/`) |
+| `AZURE_STORAGE_CONNECTION_STRING` / `JOBHUNTER_BLOB_CONTAINER` | Use Azure Blob Storage for resumes instead of local disk |
+| `JOBHUNTER_API_BASE` / `JOBHUNTER_UI_TOKEN` | Runtime web config (backend URL + optional UI/WS auth token); `NEXT_PUBLIC_API_BASE`/`NEXT_PUBLIC_UI_TOKEN` build-time fallbacks |
+| `NEXT_PUBLIC_WS_BASE` | Optional explicit WebSocket base for the browser UI |
+| `JOBHUNTER_AUTH_MODE` / `JOBHUNTER_ALLOWED_USER` | `dev` (default) or `entra` (requires upstream `X-MS-CLIENT-PRINCIPAL-NAME` header + allowed UPN) |
+| `JOBHUNTER_CORS_ORIGINS` | Comma-separated CORS origins for the API (default `*`; credentials disabled with wildcard) |
+| `JOBHUNTER_LLM_PRICING` | JSON pricing override for token cost tracking (per million tokens: input/cached_input/output) |
+| `JOBHUNTER_SERVER` / `JOBHUNTER_RUNNER_TOKEN` | Defaults for `jobhunter connect` |
 | `JOBHUNTER_DEBUG` | Set `1` for tracebacks |
 
-For local testing without the browser extension:
+Local headless test override (never for real applications):
 
 ```bash
 JOBHUNTER_MCP_ARGS="@playwright/mcp@latest --headless --isolated" uv run jobhunter fill --dry-run
 ```
 
-Never use headless mode for real applications.
-
 ## Testing
 
 ```bash
-uv run pytest                                              # offline unit/flow tests
-JOBHUNTER_RUN_MCP_TESTS=1 uv run pytest tests/test_mcp_integration.py
-JOBHUNTER_RUN_MCP_TESTS=1 uv run pytest                    # full suite incl. live MCP
+uv run pytest                                               # offline: 52 passed, 1 skipped (53 collected)
+JOBHUNTER_RUN_MCP_TESTS=1 uv run pytest                     # also runs live Playwright MCP test (53 total)
+cd web && npm run build                                     # Next.js production build check
 ```
 
-The opt-in integration test starts a local HTTP fixture, launches headless Playwright MCP, and runs the full Deep Agents flow with a scripted model (including HITL edit, resume upload, and filename verification). The fixture is in `tests/fixtures/application_form.html`; the dummy resume used for upload testing is `tests/fixtures/dummy_resume.pdf`.
+The offline suite uses raw fake MCP tools + a scripted chat model to verify:
+- all raw MCP tools are bound unchanged;
+- read-only tools auto-run while mutating tools interrupt;
+- approve / reject / edit-args / `ask_user` / dry-run / `--yes` / step-limit flows;
+- full profile context with secret files excluded;
+- CLI profile/answers/preconditions;
+- backend profile/resume APIs, runner/UI WebSocket flows, approval/question decisions, event replay, UI/runnner auth, LLM proxy usage + pricing math;
+- local runner workspace preparation (`tests/test_runner_client.py`).
+
+The opt-in integration test launches headless Playwright MCP against `tests/fixtures/application_form.html`, uses scripted tool calls to fill fields, click the resume control, upload `tests/fixtures`-style workspace resume, and verifies the final snapshot shows the values and filename. `tests/fixtures/dynamic_form.html` is available for manual dynamic-section testing.
 
 ## Project layout
 
 ```
-AGENTS.md                   # detailed architecture, policies, milestones and implementation notes
+AGENTS.md                   # project decisions, architecture, implementation notes
 README.md
-.env.example                # environment template (never commit .env)
-.gitignore                  # ignores .env*, data/, venv, caches, Playwright artifacts
+.env.example
+.gitignore
 pyproject.toml
 uv.lock
 examples/
-  profile.example.yaml      # copy to data/profile.yaml
-  answers.example.yaml      # copy to data/answers.yaml
-  sensitive.example.yaml    # copy to data/sensitive.yaml
-data/                       # gitignored: your profile, answers, sensitive file, resumes, log
-skills/autofill/SKILL.md    # playbook used by the main agent
+  profile.example.yaml
+  answers.example.yaml
+  sensitive.example.yaml
+data/                       # gitignored: your local data
+skills/autofill/SKILL.md    # playbook summary (active prompt is src/jobhunter/prompts/operator.md)
 src/jobhunter/
-  cli.py                    # Typer CLI: attach, snapshot, fill, profile check, answers add
-  agent.py                  # Deep Agents harness, subagents, tools, model config, prompts
-  runtime.py                # HITL interrupt loop, reply interpreter, approval, actions
-  execution.py              # approved fill/action/upload execution + fresh-snapshot verification
-  mcp_client.py             # Playwright MCP stdio launcher, allow/executor tool policy, Hands
-  policy.py                 # allowlists, blocked patterns, sanitization, sensitive/EEO rules
-  snapshot.py               # accessibility tree parser, compaction, field states, context
-  schemas.py                # Pydantic models: Profile, FillPlan, PlannedAction, ExplorationReport...
-  profile.py                # YAML load/validate/filter, answers, application log, resume paths
-  ui.py                     # Rich terminal plan/report UI + SilentUI test double
-  prompts/
-    main.md                 # main agent instructions
-    page_explorer.md        # page-explorer subagent instructions
-    field_mapper.md         # field-mapper subagent instructions
-    answer_interpreter.md   # HITL reply interpreter instructions
+  cli.py                    # Typer CLI
+  mcp_client.py             # Playwright MCP launcher + raw PlaywrightTools
+  agent.py                  # single Deep Agents operator, tools, HITL interrupt map
+  runtime.py                # CLI agent run loop, approval/question interrupts
+  session.py                # shared AgentSession event engine (CLI + runner)
+  runner_client.py          # local browser runner WS client + run workspace prep
+  profile.py                # YAML load/validate, profile context, resume paths, answers/log
+  schemas.py                # Profile/Answers Pydantic models
+  ui.py                     # terminal approval/question UI + SilentUI test double
+  prompts/operator.md       # unified browser-operator playbook
+  server/                   # FastAPI backend (config, models, db, storage, usage, auth, hub, main)
+web/                        # Next.js UI (app router, Run/Profile/Usage/Applications panels, api client)
+azure/                      # Bicep infra + Azure deployment README
+Dockerfile.api              # API container image
+web/Dockerfile              # Next.js standalone image
+docker-compose.yml          # Local API + web containers
+.github/workflows/deploy.yml# Build/push ACR images + update Container Apps
 tests/
-  fixtures/                 # snapshot fixture, local HTML form, dummy resume
-  fakes.py                  # FakeHands + scripted chat models
-  test_*.py                 # policy, snapshot, schemas, profile, execution, runtime, CLI, live MCP
+  fakes.py                  # fake raw MCP tools + scripted chat model
+  test_agent.py             # tool binding, profile tool, permissions, prompt
+  test_mcp_client.py        # connection defaults/env, raw tools
+  test_runtime.py           # approval/edit/reject/ask_user/dry-run/step-limit flows
+  test_profile.py / test_schemas.py / test_cli.py
+  test_server.py            # backend APIs/WS/auth/LLM proxy/usage
+  test_runner_client.py     # runner workspace preparation
+  test_mcp_integration.py   # opt-in live Playwright MCP fill+upload test
 ```
 
 ## Known limitations
 
-- **Captchas, OTPs, logins, and account creation** are always left to you in the real browser.
-- **Submit/Next/Apply** are never clicked; JobHunter is one-step-at-a-time. Re-run `fill` after you proceed.
-- **Custom autocomplete widgets** (e.g. location autocomplete with no `<select>` options) still need a manual pick; date pickers need a concrete date (inline answers can supply one).
-- **Consent/certification checkboxes** and **legal/EEO categories** are never checked automatically; only exact EEO decline options are allowed when configured.
-- **Other uploads** (cover letters, IDs, transcripts) remain manual; government IDs are treated as sensitive.
-- **Cloud LLM**: relevant profile values, field labels/snapshots and DOM inspection results are sent to DeepSeek for mapping/reasoning. `data/sensitive.yaml` is never read by the agent.
-- **Extension quirks**: if tab attach fails or shows a WebSocket/timeout error, make sure the Playwright Extension is installed/enabled in the right Chrome profile, disconnect stale clients from the extension popup, close old connect tabs, and remove stale `jobhunter`/MCP processes. Use `JOBHUNTER_DEBUG=1 uv run jobhunter attach` for full errors.
-- **Anti-automation**: real session, human-paced, one tab at a time, no bulk applications. Do not auto-apply or bypass site controls.
-- **Cost/latency**: explorer + mapper + interpreter may make several DeepSeek calls per page; tool budgets and recursion limits guard against loops.
+- **No code-enforced field classification**: the LLM decides what is sensitive/legal/EEO/consent/resume; your approval prompts and the playbook are the safeguards. Review approvals.
+- **Human submits only by prompt**: there is no regex/code block on Submit/Next; the agent is instructed not to click them and you can reject any click in approval prompts.
+- **Cost/latency**: raw snapshots, free-form exploration loops, and per-action approval can take several DeepSeek calls per page.
+- **Raw tools can be dangerous**: `browser_run_code_unsafe` runs arbitrary Playwright code, `browser_evaluate` runs arbitrary page JS, navigation/tabs/dialogs affect browser state. Every call needs approval; reject anything unexpected.
+- **Captchas/OTP/logins/account creation** are left to you in the real browser.
+- **Custom widgets may still fail** if suggestions/dynamic DOM don't behave; the agent reports them manual/skipped.
+- **Cloud LLM**: your profile, answers, resume paths, and page content/snapshots are sent to DeepSeek for reasoning; `data/sensitive.yaml` and `.env` are never read by the agent.
+- **Extension quirks**: for WebSocket/attach errors, check Playwright Extension is enabled in the right Chrome profile, disconnect stale clients, close old connect tabs, remove stale jobhunter/MCP processes; `JOBHUNTER_DEBUG=1 uv run jobhunter attach` shows details.
+- **Web UI security**: single-user deployment. The web app embeds `JOBHUNTER_UI_TOKEN` in its runtime config so the browser can authenticate REST/WebSocket calls; keep the web URL private or put Entra ID/Front Door in front and use `JOBHUNTER_AUTH_MODE=entra`. Runner tokens are bearer secrets stored in the DB; rotate them by recreating the DB/runner record if leaked.
+- **Backend/runner limits**: one active run per runner (others queue), no server-side browser/headless execution, LLM proxy does not support streaming responses, and runner must be online with Chrome open to execute a run. SQLite is for local dev/single replica; use Postgres on Azure. UI events are replayed via REST/polling and some provider usage fields may be absent if DeepSeek omits them.

@@ -1,0 +1,28 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file:
+      - .env
+    environment:
+      JOBHUNTER_DB_URL: sqlite:////data/jobhunter.db
+      JOBHUNTER_STORAGE_DIR: /data/storage
+      JOBHUNTER_CORS_ORIGINS: "*"
+      JOBHUNTER_AUTH_MODE: dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - jobhunter-data:/data
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    environment:
+      JOBHUNTER_API_BASE: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+volumes:
+  jobhunter-data:

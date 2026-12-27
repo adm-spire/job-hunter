@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dynamic Application</title></head>
+<body>
+  <main>
+    <h2>Dynamic Application</h2>
+    <form id="app">
+      <label for="email">Email*</label>
+      <input id="email" name="email" type="email" required>
+
+      <fieldset>
+        <legend>Are you authorized to work in the country where the job is located?*</legend>
+        <button type="button" id="auth-yes" aria-pressed="false">Yes</button>
+        <button type="button" id="auth-no" aria-pressed="false">No</button>
+      </fieldset>
+
+      <div id="dynamic" hidden>
+        <label for="country_code">Phone Country Code</label>
+        <input id="country_code" name="country_code" type="text">
+        <label for="relocate">Willing to relocate?</label>
+        <select id="relocate" name="relocate">
+          <option value="">Select</option>
+          <option>Yes</option>
+          <option>No</option>
+        </select>
+      </div>
+
+      <label for="location">Where are you currently located?*</label>
+      <input id="location" name="location" role="combobox" aria-autocomplete="list"
+             aria-expanded="false" aria-controls="suggestions" placeholder="Start typing..." required>
+      <div id="suggestions" role="listbox" hidden></div>
+
+      <label for="notice">Notice Period (in months)</label>
+      <select id="notice" name="notice">
+        <option value="">Select</option>
+        <option>1</option><option>2</option><option>3</option><option>6</option>
+      </select>
+
+      <label for="cover_note">Additional Information</label>
+      <textarea id="cover_note" name="cover_note" placeholder="Optional"></textarea>
+
+      <button type="submit">Submit application</button>
+    </form>
+  </main>
+  <script>
+    const yes = document.getElementById('auth-yes');
+    const no = document.getElementById('auth-no');
+    const dynamic = document.getElementById('dynamic');
+    function setAuth(value) {
+      yes.setAttribute('aria-pressed', String(value === 'yes'));
+      no.setAttribute('aria-pressed', String(value === 'no'));
+      dynamic.hidden = value !== 'yes';
+    }
+    yes.addEventListener('click', () => setAuth('yes'));
+    no.addEventListener('click', () => setAuth('no'));
+
+    const locations = ['Lucknow, Uttar Pradesh, India', 'Pune, Maharashtra, India', 'Mumbai, Maharashtra, India'];
+    const input = document.getElementById('location');
+    const list = document.getElementById('suggestions');
+    function render(options) {
+      list.innerHTML = '';
+      if (!options.length) { list.hidden = true; input.setAttribute('aria-expanded', 'false'); return; }
+      for (const value of options) {
+        const option = document.createElement('div');
+        option.setAttribute('role', 'option');
+        option.tabIndex = 0;
+        option.textContent = value;
+        option.addEventListener('click', () => {
+          input.value = value;
+          list.hidden = true;
+          input.setAttribute('aria-expanded', 'false');
+        });
+        list.appendChild(option);
+      }
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    }
+    input.addEventListener('focus', () => render(locations));
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      render(q ? locations.filter(l => l.toLowerCase().includes(q)) : locations);
+    });
+    input.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 250));
+  </script>
+</body>
+</html>

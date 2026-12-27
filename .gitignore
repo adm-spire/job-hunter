@@ -34,3 +34,9 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+*.db
+storage/
+.jobhunter_runs/
+web/node_modules/
+web/.next/
+web/out/
